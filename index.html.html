@@ -1,0 +1,1196 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tangram Interactivo - Recurso Educativo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        
+        /* Patrón de cuadrícula sutil para el fondo del lienzo */
+        .bg-grid {
+            background-size: 25px 25px;
+            background-image: 
+                linear-gradient(to right, rgba(203, 213, 225, 0.55) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(203, 213, 225, 0.55) 1px, transparent 1px);
+        }
+
+        /* Estilos para las piezas SVG del Tangram: negro puro sin bordes blancos ni costuras */
+        .tangram-piece {
+            cursor: grab;
+        }
+        .tangram-piece:active {
+            cursor: grabbing;
+        }
+        .tangram-piece polygon {
+            fill: #000000;
+            stroke: #000000;
+            stroke-width: 0.65px; /* Solape subpíxel para evitar líneas fantasma de anti-aliasing entre piezas adyacentes */
+            stroke-linejoin: round;
+            transition: stroke 0.12s ease, stroke-width 0.12s ease;
+        }
+        
+        /* Resaltado de la pieza seleccionada */
+        .tangram-piece.selected polygon {
+            stroke: #3b82f6;
+            stroke-width: 2.2px;
+            filter: drop-shadow(0 4px 10px rgba(37, 99, 235, 0.28));
+        }
+
+        /* Tirador visual de rotación */
+        .rotate-handle {
+            cursor: alias;
+        }
+        .rotate-handle-circle {
+            fill: #3b82f6;
+            stroke: #ffffff;
+            stroke-width: 2px;
+            transition: r 0.15s ease;
+        }
+        .rotate-handle:hover .rotate-handle-circle {
+            r: 11;
+            fill: #2563eb;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 h-screen w-screen overflow-hidden flex flex-col">
+
+    <!-- Barra Superior: Título, Plantillas y Herramientas Generales -->
+    <header class="bg-white border-b border-slate-200 px-3 py-2 sm:px-5 sm:py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-sm z-20 shrink-0">
+        <!-- Identidad / Título -->
+        <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 bg-slate-900 rounded-lg flex items-center justify-center shadow-sm shrink-0">
+                <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                    <polygon points="2,2 22,2 12,12" />
+                    <polygon points="2,2 12,12 2,22" opacity="0.7" />
+                    <polygon points="12,12 22,22 2,22" opacity="0.85" />
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-sm sm:text-base font-bold text-slate-900 leading-tight">Tangram Interactivo</h1>
+                <p class="text-[11px] text-slate-500 hidden md:block">Crea siluetas continuas y compártelas con tus compañeros</p>
+            </div>
+        </div>
+
+        <!-- Selector de Siluetas y Carga de Reto de Compañero -->
+        <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
+            <select id="challenge-select" onchange="changeTemplate(this.value)" class="bg-white text-slate-800 text-xs sm:text-sm font-medium rounded-lg px-2 py-1.5 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer max-w-[175px] sm:max-w-none">
+                <option value="none">✨ Creación Libre</option>
+                <option value="custom" id="custom-template-option" class="hidden">🖼️ Reto de Compañero</option>
+                <option value="square">⬛ El Cuadrado Clásico</option>
+                <option value="cat">🐱 Reto: El Gato</option>
+                <option value="swan">🦢 Reto: El Cisne</option>
+                <option value="house">🏠 Reto: La Casa</option>
+                <option value="boat">⛵ Reto: El Barco</option>
+                <option value="rocket">🚀 Reto: El Cohete</option>
+                <option value="runner">🏃 Reto: El Corredor</option>
+            </select>
+
+            <input type="file" id="upload-silhouette-input" accept="image/*" class="hidden" onchange="handleSilhouetteUpload(event)">
+            <button onclick="document.getElementById('upload-silhouette-input').click()" title="Subir una imagen PNG de silueta creada por un compañero" class="flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer">
+                <svg class="w-4 h-4 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                <span class="hidden sm:inline">Cargar reto</span>
+            </button>
+
+            <button id="btn-fit-template" onclick="centerAndFitTemplate()" title="Centrar y ajustar el tamaño de la silueta de fondo" class="hidden items-center gap-1 px-2 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-medium transition cursor-pointer">
+                <svg class="w-3.5 h-3.5 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+                <span class="hidden lg:inline">Ajustar silueta</span>
+            </button>
+        </div>
+
+        <!-- Acciones del Tablero -->
+        <div class="flex items-center gap-1.5">
+            <button id="btn-magnet" onclick="toggleMagnet()" title="Imán geométrico entre vértices y lados" class="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 text-xs sm:text-sm font-medium rounded-xl transition shadow-2xs active:scale-95 cursor-pointer">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                <span class="hidden xl:inline">Imán</span>
+            </button>
+
+            <button onclick="openSilhouetteModal()" title="Generar silueta negra sin líneas internas y descargar PNG para compartir" class="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold rounded-xl transition shadow-sm active:scale-95 cursor-pointer">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                <span>Crear Silueta</span>
+            </button>
+
+            <button onclick="arrangeSquare()" title="Ordenar las 7 piezas formando el cuadrado clásico" class="flex items-center gap-1 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-medium rounded-xl transition shadow-2xs active:scale-95 cursor-pointer">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+                <span class="hidden sm:inline">Ordenar</span>
+            </button>
+
+            <button onclick="scatterPieces()" title="Dispersar piezas alrededor del tablero" class="flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs sm:text-sm font-medium rounded-xl transition shadow-2xs active:scale-95 cursor-pointer">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+                <span class="hidden md:inline">Dispersar</span>
+            </button>
+
+            <button id="btn-grid" onclick="toggleGrid()" title="Mostrar u ocultar cuadrícula de guía" class="p-1.5 sm:px-2.5 sm:py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-medium rounded-xl transition shadow-2xs active:scale-95 cursor-pointer">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16M6 4v16M12 4v16M18 4v16"/></svg>
+            </button>
+
+            <button onclick="toggleHelpModal()" title="Instrucciones y atajos" class="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-xl transition border border-blue-100 cursor-pointer">
+                <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- Lienzo Principal Interactivo -->
+    <main id="workspace-container" class="relative flex-1 w-full min-h-[320px] bg-slate-50 overflow-hidden">
+        
+        <!-- Etiqueta informativa flotante del reto actual -->
+        <div id="challenge-badge" class="hidden absolute top-3 left-3 bg-white/90 backdrop-blur-xs border border-slate-200 px-3 py-1.5 rounded-xl shadow-sm z-10 pointer-events-none flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse"></span>
+            <span id="challenge-title" class="text-xs sm:text-sm font-semibold text-slate-700">Reto activo</span>
+        </div>
+
+        <!-- SVG Principal donde viven las siluetas y las 7 piezas negras -->
+        <svg id="tangram-board" width="100%" height="100%" class="w-full h-full block touch-none">
+            <!-- Capa 1: Silueta de reto (fondo gris claro o imagen subida) -->
+            <g id="silhouette-layer" opacity="0.22"></g>
+
+            <!-- Capa 2: Las 7 piezas del Tangram -->
+            <g id="pieces-layer"></g>
+
+            <!-- Capa 2.5: Indicador visual de encaje magnético -->
+            <circle id="snap-indicator" cx="0" cy="0" r="5" fill="#10b981" stroke="#ffffff" stroke-width="2" class="hidden pointer-events-none" />
+
+            <!-- Capa 3: Tirador visual de rotación para la pieza seleccionada -->
+            <g id="controls-layer" class="hidden">
+                <line id="rotate-line" x1="0" y1="0" x2="0" y2="0" stroke="#3b82f6" stroke-width="2" stroke-dasharray="4,3" />
+                <g id="rotate-handle" class="rotate-handle">
+                    <circle cx="0" cy="0" r="22" fill="transparent" />
+                    <circle class="rotate-handle-circle" cx="0" cy="0" r="9" />
+                    <path d="M -3.5 -1 A 4 4 0 1 1 3.5 -1" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" />
+                    <polygon points="3.5,-3 5.5,-0.5 2,-0.5" fill="#ffffff" />
+                </g>
+            </g>
+        </svg>
+
+        <!-- Barra de Herramientas Flotante Inferior para manipular la pieza seleccionada -->
+        <div class="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 w-[96%] max-w-3xl">
+            <div id="piece-toolbar" class="bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-xl rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 transition-all">
+                
+                <!-- Indicador de pieza seleccionada y estado espejo -->
+                <div class="flex items-center gap-2.5 min-w-0 flex-1 sm:flex-initial">
+                    <div id="selected-indicator" class="w-3.5 h-3.5 rounded-full bg-slate-300 shrink-0 transition-colors"></div>
+                    <div class="flex flex-col min-w-0">
+                        <span id="selected-label" class="text-xs sm:text-sm font-bold text-slate-600 truncate">
+                            Toca una pieza para mover o girar
+                        </span>
+                        <span id="selected-status" class="text-[11px] font-medium text-slate-400 truncate">
+                            Pulsa "Voltear (Espejo)" para invertir el romboide
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Controles de Rotación y Volteo -->
+                <div class="flex items-center justify-end gap-1.5 sm:gap-2 w-full sm:w-auto">
+                    <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+                        <button onclick="rotateSelected(-45)" id="btn-rot-m45" disabled title="Girar 45° a la izquierda" class="control-btn flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-600 disabled:opacity-40 disabled:pointer-events-none transition shadow-2xs active:scale-95 text-xs font-bold cursor-pointer">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>
+                            <span>-45°</span>
+                        </button>
+
+                        <button onclick="rotateSelected(-15)" id="btn-rot-m15" disabled title="Girar 15° a la izquierda" class="control-btn flex items-center justify-center px-2 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-600 disabled:opacity-40 disabled:pointer-events-none transition shadow-2xs active:scale-95 text-xs font-bold cursor-pointer">
+                            <span>-15°</span>
+                        </button>
+
+                        <button onclick="rotateSelected(15)" id="btn-rot-p15" disabled title="Girar 15° a la derecha" class="control-btn flex items-center justify-center px-2 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-600 disabled:opacity-40 disabled:pointer-events-none transition shadow-2xs active:scale-95 text-xs font-bold cursor-pointer">
+                            <span>+15°</span>
+                        </button>
+
+                        <button onclick="rotateSelected(45)" id="btn-rot-p45" disabled title="Girar 45° a la derecha" class="control-btn flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-600 disabled:opacity-40 disabled:pointer-events-none transition shadow-2xs active:scale-95 text-xs font-bold cursor-pointer">
+                            <span>+45°</span>
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M21 10h-10a8 8 0 00-8 8v2M21 10l-6 6m6-6l-6-6"/></svg>
+                        </button>
+                    </div>
+
+                    <!-- Botón Destacado: Voltear / Espejo -->
+                    <button onclick="flipSelected()" id="btn-flip" title="Voltear pieza horizontalmente / Efecto espejo (Tecla V o F)" class="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition active:scale-95 text-xs sm:text-sm font-bold shadow-md shadow-blue-600/25 ring-2 ring-blue-600/20 shrink-0 cursor-pointer">
+                        <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" transform="rotate(90 12 12)"/>
+                        </svg>
+                        <span>Voltear (Espejo)</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal de Ayuda Rápida -->
+    <div id="help-modal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <span class="w-7 h-7 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center text-sm">?</span>
+                    ¿Cómo jugar y crear retos?
+                </h2>
+                <button onclick="toggleHelpModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <ul class="space-y-3 text-sm text-slate-600">
+                <li class="flex items-start gap-2.5">
+                    <span class="font-bold text-slate-900">1. Mover e Imán:</span>
+                    <span>Arrastra las piezas negras con el ratón o el dedo. Al acercar vértices o lados, el <strong>Imán</strong> las une sin dejar espacios blancos.</span>
+                </li>
+                <li class="flex items-start gap-2.5">
+                    <span class="font-bold text-slate-900">2. Rotar:</span>
+                    <span>Usa el <strong>círculo azul</strong> superior, la <strong>rueda del ratón</strong>, <strong>doble clic</strong> (45°) o los botones de 15° y 45°.</span>
+                </li>
+                <li class="flex items-start gap-2.5">
+                    <span class="font-bold text-slate-900">3. Voltear (Espejo):</span>
+                    <span>Pulsa <strong>Voltear (Espejo)</strong> (o las teclas <kbd class="px-1.5 py-0.5 bg-slate-100 border rounded text-xs">V</kbd> / <kbd class="px-1.5 py-0.5 bg-slate-100 border rounded text-xs">F</kbd>) para invertir el romboide.</span>
+                </li>
+                <li class="flex items-start gap-2.5">
+                    <span class="font-bold text-slate-900">4. Compartir siluetas:</span>
+                    <span>Forma una figura y pulsa <strong>Crear Silueta</strong> para descargarla en PNG limpio. Otro compañero puede abrirla con <strong>Cargar reto</strong>.</span>
+                </li>
+            </ul>
+            <button onclick="toggleHelpModal()" class="mt-6 w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl transition cursor-pointer">
+                ¡Entendido!
+            </button>
+        </div>
+    </div>
+
+    <!-- Modal de Vista Previa y Descarga de Silueta Pura para Compartir -->
+    <div id="silhouette-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 flex flex-col">
+            <div class="flex items-center justify-between mb-3">
+                <div>
+                    <h2 class="text-lg font-bold text-slate-900">Silueta Lista para Compartir</h2>
+                    <p class="text-xs text-slate-500">Figura negra continua sin líneas internas ni huecos</p>
+                </div>
+                <button onclick="closeSilhouetteModal()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg bg-slate-100 cursor-pointer">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <div class="bg-white border-2 border-dashed border-slate-200 rounded-xl p-4 flex items-center justify-center min-h-[240px] max-h-[340px] overflow-hidden my-2">
+                <canvas id="export-canvas" class="max-w-full max-h-[300px] object-contain"></canvas>
+            </div>
+
+            <p class="text-xs text-slate-500 text-center mb-4">
+                Descarga esta imagen y envíasela a un compañero para que intente resolverla usando el botón <strong>"Cargar reto"</strong>.
+            </p>
+
+            <div class="flex flex-col sm:flex-row gap-2.5">
+                <button onclick="downloadSilhouettePNG()" class="flex-1 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl transition flex items-center justify-center gap-2 shadow-md shadow-indigo-600/20 cursor-pointer">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                    <span>Descargar Silueta (PNG)</span>
+                </button>
+                <button onclick="closeSilhouetteModal()" class="py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition cursor-pointer">
+                    Seguir editando
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * CONFIGURACIÓN GEOMÉTRICA EXACTA DEL TANGRAM
+         * Unidad base U = 108px (divisible exactamente entre 2, 3, 4, 6 y 12).
+         * El cuadrado completo mide 2U x 2U = 216x216px.
+         * Todas las coordenadas locales están centradas en el centroide (0,0) de cada pieza.
+         */
+        const U = 108;
+
+        const PIECE_DEFINITIONS = [
+            {
+                id: 'big-tri-1',
+                name: 'Triángulo Grande 1',
+                // Vértices en cuadrado: (-U,-U), (U,-U), (0,0) -> centroide (0, -2U/3)
+                points: [
+                    [-U, -U / 3],
+                    [U, -U / 3],
+                    [0, (2 * U) / 3]
+                ],
+                squareState: { dx: 0, dy: (-2 * U) / 3, angle: 0, flip: 1 }
+            },
+            {
+                id: 'big-tri-2',
+                name: 'Triángulo Grande 2',
+                // Vértices en cuadrado: (-U,-U), (-U,U), (0,0) -> centroide (-2U/3, 0)
+                points: [
+                    [-U / 3, -U],
+                    [-U / 3, U],
+                    [(2 * U) / 3, 0]
+                ],
+                squareState: { dx: (-2 * U) / 3, dy: 0, angle: 0, flip: 1 }
+            },
+            {
+                id: 'med-tri',
+                name: 'Triángulo Mediano',
+                // Vértices en cuadrado: (U,0), (U,U), (0,U) -> centroide (2U/3, 2U/3)
+                points: [
+                    [U / 3, (-2 * U) / 3],
+                    [U / 3, U / 3],
+                    [(-2 * U) / 3, U / 3]
+                ],
+                squareState: { dx: (2 * U) / 3, dy: (2 * U) / 3, angle: 0, flip: 1 }
+            },
+            {
+                id: 'small-tri-1',
+                name: 'Triángulo Pequeño 1',
+                // Vértices en cuadrado: (0,0), (U/2,-U/2), (U/2,U/2) -> centroide (U/3, 0)
+                points: [
+                    [-U / 3, 0],
+                    [U / 6, -U / 2],
+                    [U / 6, U / 2]
+                ],
+                squareState: { dx: U / 3, dy: 0, angle: 0, flip: 1 }
+            },
+            {
+                id: 'small-tri-2',
+                name: 'Triángulo Pequeño 2',
+                // Vértices en cuadrado: (-U,U), (-U/2,U/2), (0,U) -> centroide (-U/2, 5U/6)
+                points: [
+                    [-U / 2, U / 6],
+                    [0, -U / 3],
+                    [U / 2, U / 6]
+                ],
+                squareState: { dx: -U / 2, dy: (5 * U) / 6, angle: 0, flip: 1 }
+            },
+            {
+                id: 'square',
+                name: 'Cuadrado',
+                // Vértices en cuadrado: (0,0), (U/2,U/2), (0,U), (-U/2,U/2) -> centroide (0, U/2)
+                points: [
+                    [0, -U / 2],
+                    [U / 2, 0],
+                    [0, U / 2],
+                    [-U / 2, 0]
+                ],
+                squareState: { dx: 0, dy: U / 2, angle: 0, flip: 1 }
+            },
+            {
+                id: 'parallelogram',
+                name: 'Romboide',
+                // Vértices en cuadrado: (U/2,-U/2), (U,-U), (U,0), (U/2,U/2) -> centroide (3U/4, -U/4)
+                points: [
+                    [-U / 4, -U / 4],
+                    [U / 4, (-3 * U) / 4],
+                    [U / 4, U / 4],
+                    [-U / 4, (3 * U) / 4]
+                ],
+                squareState: { dx: (3 * U) / 4, dy: -U / 4, angle: 0, flip: 1 }
+            }
+        ];
+
+        /**
+         * SILUETAS DE RETO PREDEFINIDAS
+         */
+        const TEMPLATES = {
+            square: {
+                title: 'El Cuadrado Clásico',
+                polygons: [
+                    [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+                ]
+            },
+            cat: {
+                title: 'Reto: El Gato',
+                polygons: [
+                    [[-0.7, -1.6], [-0.35, -1.25], [-0.7, -0.9], [-1.05, -1.25]],
+                    [[-1.05, -1.25], [-1.05, -1.75], [-0.7, -1.6]],
+                    [[-0.35, -1.25], [-0.35, -1.75], [-0.7, -1.6]],
+                    [[-0.7, -0.9], [-0.2, -0.4], [-0.7, 0.1]],
+                    [[-0.7, 0.1], [0.3, -0.9], [0.3, 1.1]],
+                    [[0.3, 0.1], [1.3, 1.1], [-0.7, 1.1]],
+                    [[1.1, 0.9], [1.6, 0.4], [1.6, 0.9], [1.1, 1.4]]
+                ]
+            },
+            swan: {
+                title: 'Reto: El Cisne',
+                polygons: [
+                    [[-1.1, -1.35], [-0.6, -1.35], [-0.6, -1.85]],
+                    [[-0.6, -1.35], [-0.6, -0.85], [-0.1, -0.35], [-0.1, -0.85]],
+                    [[-0.6, -0.85], [-0.1, -0.35], [-0.6, 0.15], [-1.1, -0.35]],
+                    [[-0.6, 0.15], [0.81, 0.15], [-0.6, 1.56]],
+                    [[0.1, 0.15], [1.51, 0.15], [0.81, 0.85]],
+                    [[0.81, 0.15], [1.51, -0.55], [1.51, 0.15]],
+                    [[1.51, -0.55], [1.51, -1.05], [1.01, -0.55]]
+                ]
+            },
+            house: {
+                title: 'Reto: La Casa',
+                polygons: [
+                    [[-1.4, 0], [0, -1.4], [0, 0]],
+                    [[0, -1.4], [1.4, 0], [0, 0]],
+                    [[0.55, -1.35], [1.05, -1.35], [1.05, -0.85], [0.55, -0.85]],
+                    [[-1.0, 0], [1.0, 0], [1.0, 1.0], [-1.0, 1.0]]
+                ]
+            },
+            boat: {
+                title: 'Reto: El Barco de Vela',
+                polygons: [
+                    [[-0.1, -1.5], [-0.1, 0.5], [-1.5, 0.5]],
+                    [[0.05, -1.1], [1.25, 0.1], [0.05, 0.1]],
+                    [[0.05, 0.15], [0.55, 0.15], [0.05, 0.65]],
+                    [[-1.3, 0.65], [1.1, 0.65], [0.5, 1.25], [-0.8, 1.25]]
+                ]
+            },
+            rocket: {
+                title: 'Reto: El Cohete',
+                polygons: [
+                    [[0, -1.6], [0.5, -1.1], [-0.5, -1.1]],
+                    [[-0.5, -1.1], [0.5, -1.1], [0.5, 0.9], [-0.5, 0.9]],
+                    [[-0.5, 0.2], [-1.0, 0.7], [-0.5, 0.7]],
+                    [[0.5, 0.2], [1.0, 0.7], [1.0, 1.2], [0.5, 0.7]],
+                    [[0, 0.9], [0.35, 1.25], [0, 1.6], [-0.35, 1.25]]
+                ]
+            },
+            runner: {
+                title: 'Reto: El Corredor',
+                polygons: [
+                    [[0.15, -1.55], [0.5, -1.2], [0.15, -0.85], [-0.2, -1.2]],
+                    [[-0.1, -0.85], [0.5, -0.25], [-0.7, -0.25]],
+                    [[-0.7, -0.25], [0.5, -0.25], [-0.1, 0.35]],
+                    [[0.4, -0.5], [0.9, -0.5], [0.4, 0]],
+                    [[-0.6, -0.5], [-1.1, -0.5], [-0.6, 0]],
+                    [[0.1, 0.25], [0.6, 0.75], [0.6, 1.25], [0.1, 0.75]],
+                    [[-0.3, 0.25], [-0.3, 1.25], [-1.3, 0.75]]
+                ]
+            }
+        };
+
+        // Estado global de la aplicación
+        let piecesState = [];
+        let selectedPieceId = null;
+        let lastSelectedPieceId = 'parallelogram';
+        let showGrid = false;
+        let magnetEnabled = true;
+        let currentTemplate = 'none';
+        let customSilhouetteDataUrl = null;
+        let customTemplateScale = 1.0;
+        let isInitialized = false;
+        let hasUserMovedPieces = false;
+
+        // Estado de interacción
+        let interactionMode = null; // 'drag' | 'rotate'
+        let dragOffset = { x: 0, y: 0 };
+
+        // Referencias DOM
+        const svgBoard = document.getElementById('tangram-board');
+        const piecesLayer = document.getElementById('pieces-layer');
+        const silhouetteLayer = document.getElementById('silhouette-layer');
+        const controlsLayer = document.getElementById('controls-layer');
+        const rotateHandle = document.getElementById('rotate-handle');
+        const rotateLine = document.getElementById('rotate-line');
+        const snapIndicator = document.getElementById('snap-indicator');
+        const workspace = document.getElementById('workspace-container');
+
+        /**
+         * Obtiene las dimensiones válidas del tablero con valores de respaldo seguros
+         * para garantizar que las piezas siempre se dibujen visibles incluso si el layout aún no se ha calculado.
+         */
+        function getBoardDimensions() {
+            const rect = svgBoard.getBoundingClientRect();
+            const w = (rect.width && rect.width > 50)
+                ? rect.width
+                : (workspace.clientWidth || window.innerWidth || 900);
+            const h = (rect.height && rect.height > 50)
+                ? rect.height
+                : (workspace.clientHeight || Math.max(400, window.innerHeight - 60) || 600);
+            return { width: w, height: h };
+        }
+
+        /**
+         * Inicialización robusta: crea las 7 piezas negras y las dibuja inmediatamente
+         */
+        function bootApp() {
+            if (!isInitialized) {
+                initPieces();
+                setupGlobalEvents();
+                isInitialized = true;
+            }
+            arrangeSquare();
+
+            // Re-verificar en el siguiente frame de animación cuando el navegador haya terminado el layout
+            requestAnimationFrame(() => {
+                if (!hasUserMovedPieces) {
+                    arrangeSquare();
+                }
+            });
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bootApp);
+        } else {
+            bootApp();
+        }
+        window.addEventListener('load', () => {
+            if (!hasUserMovedPieces) {
+                arrangeSquare();
+            }
+        });
+
+        /**
+         * Crea los elementos SVG de las 7 piezas negras del Tangram
+         */
+        function initPieces() {
+            piecesLayer.innerHTML = '';
+            piecesState = PIECE_DEFINITIONS.map(def => {
+                const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                g.setAttribute('id', def.id);
+                g.setAttribute('class', 'tangram-piece');
+
+                const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+                const pointsStr = def.points.map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(' ');
+                poly.setAttribute('points', pointsStr);
+                poly.setAttribute('fill', '#000000');
+                g.appendChild(poly);
+
+                piecesLayer.appendChild(g);
+
+                const stateObj = {
+                    id: def.id,
+                    name: def.name,
+                    points: def.points,
+                    squareState: def.squareState,
+                    x: 400,
+                    y: 300,
+                    angle: 0,
+                    flip: 1,
+                    el: g
+                };
+
+                g.addEventListener('pointerdown', (e) => onPiecePointerDown(e, stateObj));
+                
+                g.addEventListener('dblclick', (e) => {
+                    e.stopPropagation();
+                    selectPiece(stateObj.id);
+                    rotateSelected(45);
+                });
+
+                g.addEventListener('wheel', (e) => {
+                    e.preventDefault();
+                    selectPiece(stateObj.id);
+                    const delta = e.deltaY > 0 ? 15 : -15;
+                    rotateSelected(delta);
+                }, { passive: false });
+
+                return stateObj;
+            });
+        }
+
+        /**
+         * Renderiza la transformación SVG de una pieza con alta precisión
+         */
+        function renderPiece(piece, animateFlip = false) {
+            if (animateFlip) {
+                piece.el.style.transition = 'transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1)';
+                setTimeout(() => {
+                    piece.el.style.transition = '';
+                }, 230);
+            }
+
+            piece.el.setAttribute(
+                'transform',
+                `translate(${piece.x.toFixed(4)}, ${piece.y.toFixed(4)}) rotate(${piece.angle}) scale(${piece.flip}, 1)`
+            );
+
+            if (selectedPieceId === piece.id) {
+                updateRotationHandle(piece);
+            }
+        }
+
+        /**
+         * Calcula vértices y puntos medios de las aristas de una pieza en coordenadas del tablero
+         */
+        function getWorldSnapPoints(piece, testX = piece.x, testY = piece.y) {
+            const rad = (piece.angle * Math.PI) / 180;
+            const cos = Math.cos(rad);
+            const sin = Math.sin(rad);
+
+            const vertices = piece.points.map(([lx, ly]) => {
+                const fx = lx * piece.flip;
+                const fy = ly;
+                return {
+                    x: testX + (fx * cos - fy * sin),
+                    y: testY + (fx * sin + fy * cos)
+                };
+            });
+
+            const midpoints = [];
+            for (let i = 0; i < vertices.length; i++) {
+                const v1 = vertices[i];
+                const v2 = vertices[(i + 1) % vertices.length];
+                midpoints.push({
+                    x: (v1.x + v2.x) / 2,
+                    y: (v1.y + v2.y) / 2
+                });
+            }
+
+            return [...vertices, ...midpoints];
+        }
+
+        /**
+         * Aplica imán geométrico (snap) entre vértices y puntos medios de piezas cercanas
+         */
+        function applyGeometricSnap(activePiece, rawX, rawY) {
+            if (!magnetEnabled) {
+                snapIndicator.classList.add('hidden');
+                return { x: rawX, y: rawY };
+            }
+
+            const SNAP_THRESHOLD = 14;
+            const activePoints = getWorldSnapPoints(activePiece, rawX, rawY);
+
+            let bestDist = SNAP_THRESHOLD;
+            let snapDelta = null;
+            let matchedTargetPoint = null;
+
+            piecesState.forEach(other => {
+                if (other.id === activePiece.id) return;
+                const otherPoints = getWorldSnapPoints(other);
+
+                for (const ap of activePoints) {
+                    for (const op of otherPoints) {
+                        const dist = Math.hypot(op.x - ap.x, op.y - ap.y);
+                        if (dist < bestDist) {
+                            bestDist = dist;
+                            snapDelta = { dx: op.x - ap.x, dy: op.y - ap.y };
+                            matchedTargetPoint = op;
+                        }
+                    }
+                }
+            });
+
+            if (snapDelta && matchedTargetPoint) {
+                snapIndicator.setAttribute('cx', matchedTargetPoint.x.toFixed(2));
+                snapIndicator.setAttribute('cy', matchedTargetPoint.y.toFixed(2));
+                snapIndicator.classList.remove('hidden');
+                return {
+                    x: rawX + snapDelta.dx,
+                    y: rawY + snapDelta.dy
+                };
+            } else {
+                snapIndicator.classList.add('hidden');
+                return { x: rawX, y: rawY };
+            }
+        }
+
+        /**
+         * Posiciona el tirador visual de rotación por encima de la pieza seleccionada
+         */
+        function updateRotationHandle(piece) {
+            if (!piece) {
+                controlsLayer.classList.add('hidden');
+                return;
+            }
+            controlsLayer.classList.remove('hidden');
+
+            let maxDist = 0;
+            piece.points.forEach(p => {
+                const d = Math.hypot(p[0], p[1]);
+                if (d > maxDist) maxDist = d;
+            });
+
+            const handleDist = maxDist + 28;
+            const rad = (piece.angle - 90) * (Math.PI / 180);
+            const hx = piece.x + handleDist * Math.cos(rad);
+            const hy = piece.y + handleDist * Math.sin(rad);
+
+            rotateLine.setAttribute('x1', piece.x);
+            rotateLine.setAttribute('y1', piece.y);
+            rotateLine.setAttribute('x2', hx);
+            rotateLine.setAttribute('y2', hy);
+
+            rotateHandle.setAttribute('transform', `translate(${hx.toFixed(2)}, ${hy.toFixed(2)})`);
+        }
+
+        /**
+         * Selecciona una pieza y habilita los controles
+         */
+        function selectPiece(id) {
+            selectedPieceId = id;
+            lastSelectedPieceId = id;
+
+            piecesState.forEach(p => {
+                if (p.id === id) {
+                    p.el.classList.add('selected');
+                    piecesLayer.appendChild(p.el);
+                    updateRotationHandle(p);
+                } else {
+                    p.el.classList.remove('selected');
+                }
+            });
+
+            updateToolbarUI();
+        }
+
+        /**
+         * Deselecciona cualquier pieza activa
+         */
+        function deselectAll() {
+            selectedPieceId = null;
+            piecesState.forEach(p => p.el.classList.remove('selected'));
+            controlsLayer.classList.add('hidden');
+            updateToolbarUI();
+        }
+
+        /**
+         * Actualiza la barra de herramientas inferior
+         */
+        function updateToolbarUI() {
+            const piece = piecesState.find(p => p.id === selectedPieceId);
+            const label = document.getElementById('selected-label');
+            const status = document.getElementById('selected-status');
+            const indicator = document.getElementById('selected-indicator');
+            const buttons = document.querySelectorAll('.control-btn');
+            const flipBtn = document.getElementById('btn-flip');
+
+            if (piece) {
+                const normalizedAngle = ((piece.angle % 360) + 360) % 360;
+                const isFlipped = piece.flip === -1;
+
+                label.textContent = piece.name;
+                label.classList.remove('text-slate-600');
+                label.classList.add('text-slate-900');
+
+                status.textContent = `Ángulo: ${normalizedAngle}°  |  ${isFlipped ? '🔄 Volteada (Espejo)' : 'Orientación normal'}`;
+                status.classList.remove('text-slate-400');
+                status.classList.add(isFlipped ? 'text-blue-600' : 'text-slate-600');
+
+                indicator.classList.remove('bg-slate-300');
+                indicator.classList.add('bg-blue-600');
+                buttons.forEach(btn => btn.disabled = false);
+
+                if (isFlipped) {
+                    flipBtn.classList.remove('bg-blue-600', 'hover:bg-blue-700');
+                    flipBtn.classList.add('bg-indigo-600', 'hover:bg-indigo-700');
+                } else {
+                    flipBtn.classList.remove('bg-indigo-600', 'hover:bg-indigo-700');
+                    flipBtn.classList.add('bg-blue-600', 'hover:bg-blue-700');
+                }
+            } else {
+                label.textContent = 'Toca una pieza para mover o girar';
+                label.classList.remove('text-slate-900');
+                label.classList.add('text-slate-600');
+
+                status.textContent = 'Pulsa "Voltear (Espejo)" para invertir el romboide';
+                status.classList.remove('text-blue-600', 'text-slate-600');
+                status.classList.add('text-slate-400');
+
+                indicator.classList.remove('bg-blue-600');
+                indicator.classList.add('bg-slate-300');
+                buttons.forEach(btn => btn.disabled = true);
+
+                flipBtn.classList.remove('bg-indigo-600', 'hover:bg-indigo-700');
+                flipBtn.classList.add('bg-blue-600', 'hover:bg-blue-700');
+            }
+        }
+
+        /**
+         * Inicia el arrastre de una pieza
+         */
+        function onPiecePointerDown(e, piece) {
+            e.stopPropagation();
+            hasUserMovedPieces = true;
+            selectPiece(piece.id);
+
+            interactionMode = 'drag';
+            const pt = getSVGPoint(e);
+            dragOffset.x = pt.x - piece.x;
+            dragOffset.y = pt.y - piece.y;
+        }
+
+        /**
+         * Configura eventos globales del tablero, teclado y redimensionado
+         */
+        function setupGlobalEvents() {
+            rotateHandle.addEventListener('pointerdown', (e) => {
+                e.stopPropagation();
+                if (!selectedPieceId) return;
+                hasUserMovedPieces = true;
+                interactionMode = 'rotate';
+            });
+
+            svgBoard.addEventListener('pointermove', (e) => {
+                if (!interactionMode || !selectedPieceId) return;
+                const piece = piecesState.find(p => p.id === selectedPieceId);
+                if (!piece) return;
+
+                const pt = getSVGPoint(e);
+                const dims = getBoardDimensions();
+
+                if (interactionMode === 'drag') {
+                    const margin = 25;
+                    const rawX = Math.max(margin, Math.min(dims.width - margin, pt.x - dragOffset.x));
+                    const rawY = Math.max(margin, Math.min(dims.height - margin - 60, pt.y - dragOffset.y));
+                    
+                    const snapped = applyGeometricSnap(piece, rawX, rawY);
+                    piece.x = snapped.x;
+                    piece.y = snapped.y;
+                    renderPiece(piece);
+                } else if (interactionMode === 'rotate') {
+                    const dx = pt.x - piece.x;
+                    const dy = pt.y - piece.y;
+                    let deg = Math.atan2(dy, dx) * (180 / Math.PI) + 90;
+                    
+                    const snapStep = 15;
+                    const nearestSnap = Math.round(deg / snapStep) * snapStep;
+                    if (Math.abs(deg - nearestSnap) < 4.5) {
+                        deg = nearestSnap;
+                    }
+
+                    piece.angle = Math.round(deg);
+                    renderPiece(piece);
+                    updateToolbarUI();
+                }
+            });
+
+            window.addEventListener('pointerup', () => {
+                interactionMode = null;
+                snapIndicator.classList.add('hidden');
+            });
+
+            svgBoard.addEventListener('pointerdown', (e) => {
+                if (e.target === svgBoard || e.target.parentNode === silhouetteLayer) {
+                    deselectAll();
+                }
+            });
+
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'f' || e.key === 'F' || e.key === 'v' || e.key === 'V') {
+                    e.preventDefault();
+                    flipSelected();
+                    return;
+                }
+
+                if (!selectedPieceId) return;
+                if (e.key === 'ArrowLeft' || e.key === 'q' || e.key === 'Q') {
+                    rotateSelected(-15);
+                } else if (e.key === 'ArrowRight' || e.key === 'e' || e.key === 'E') {
+                    rotateSelected(15);
+                } else if (e.key === ' ') {
+                    e.preventDefault();
+                    flipSelected();
+                }
+            });
+
+            if (typeof ResizeObserver !== 'undefined') {
+                const ro = new ResizeObserver(() => {
+                    if (!hasUserMovedPieces) {
+                        arrangeSquare();
+                    }
+                    if (currentTemplate !== 'none') {
+                        redrawCurrentTemplate();
+                    }
+                });
+                ro.observe(workspace);
+            }
+
+            window.addEventListener('resize', () => {
+                if (!hasUserMovedPieces) {
+                    arrangeSquare();
+                }
+                if (currentTemplate !== 'none') {
+                    redrawCurrentTemplate();
+                }
+            });
+        }
+
+        function getSVGPoint(e) {
+            const rect = svgBoard.getBoundingClientRect();
+            return {
+                x: e.clientX - rect.left,
+                y: e.clientY - rect.top
+            };
+        }
+
+        function rotateSelected(deltaDeg) {
+            if (!selectedPieceId) return;
+            const piece = piecesState.find(p => p.id === selectedPieceId);
+            if (!piece) return;
+
+            hasUserMovedPieces = true;
+            piece.angle = (piece.angle + deltaDeg) % 360;
+            renderPiece(piece);
+            updateToolbarUI();
+        }
+
+        function flipSelected() {
+            if (!selectedPieceId) {
+                const fallbackId = lastSelectedPieceId || 'parallelogram';
+                selectPiece(fallbackId);
+            }
+            const piece = piecesState.find(p => p.id === selectedPieceId);
+            if (!piece) return;
+
+            hasUserMovedPieces = true;
+            piece.flip *= -1;
+            renderPiece(piece, true);
+            updateToolbarUI();
+        }
+
+        function toggleMagnet() {
+            magnetEnabled = !magnetEnabled;
+            const btn = document.getElementById('btn-magnet');
+            if (magnetEnabled) {
+                btn.classList.remove('bg-white', 'text-slate-600', 'border-slate-200');
+                btn.classList.add('bg-emerald-50', 'text-emerald-700', 'border-emerald-300');
+            } else {
+                btn.classList.remove('bg-emerald-50', 'text-emerald-700', 'border-emerald-300');
+                btn.classList.add('bg-white', 'text-slate-600', 'border-slate-200');
+                snapIndicator.classList.add('hidden');
+            }
+        }
+
+        /**
+         * Ordena las 7 piezas negras formando el cuadrado clásico en el centro del tablero
+         */
+        function arrangeSquare() {
+            deselectAll();
+            const dims = getBoardDimensions();
+            const hasTemplate = currentTemplate !== 'none';
+            const centerX = (hasTemplate && dims.width > 640) ? dims.width * 0.25 : dims.width * 0.5;
+            const centerY = Math.max(150, (dims.height - 65) * 0.5);
+
+            piecesState.forEach(piece => {
+                piece.x = centerX + piece.squareState.dx;
+                piece.y = centerY + piece.squareState.dy;
+                piece.angle = piece.squareState.angle;
+                piece.flip = piece.squareState.flip;
+                renderPiece(piece);
+            });
+        }
+
+        /**
+         * Dispersa las 7 piezas alrededor del tablero dejando libre el centro
+         */
+        function scatterPieces() {
+            deselectAll();
+            hasUserMovedPieces = true;
+            const dims = getBoardDimensions();
+            const w = dims.width;
+            const h = Math.max(320, dims.height - 75);
+
+            const spots = [
+                { x: w * 0.16, y: h * 0.22 },
+                { x: w * 0.84, y: h * 0.22 },
+                { x: w * 0.15, y: h * 0.55 },
+                { x: w * 0.85, y: h * 0.55 },
+                { x: w * 0.22, y: h * 0.82 },
+                { x: w * 0.78, y: h * 0.82 },
+                { x: w * 0.50, y: h * 0.16 }
+            ];
+
+            piecesState.forEach((piece, idx) => {
+                const spot = spots[idx % spots.length];
+                piece.x = spot.x + (Math.random() * 24 - 12);
+                piece.y = spot.y + (Math.random() * 24 - 12);
+                piece.angle = Math.floor(Math.random() * 8) * 45;
+                piece.flip = 1;
+                renderPiece(piece);
+            });
+        }
+
+        function toggleGrid() {
+            showGrid = !showGrid;
+            const btn = document.getElementById('btn-grid');
+            if (showGrid) {
+                workspace.classList.add('bg-grid');
+                btn.classList.remove('bg-white', 'text-slate-700');
+                btn.classList.add('bg-blue-50', 'text-blue-700', 'border-blue-300');
+            } else {
+                workspace.classList.remove('bg-grid');
+                btn.classList.remove('bg-blue-50', 'text-blue-700', 'border-blue-300');
+                btn.classList.add('bg-white', 'text-slate-700');
+            }
+        }
+
+        function changeTemplate(templateKey) {
+            currentTemplate = templateKey;
+            const badge = document.getElementById('challenge-badge');
+            const titleEl = document.getElementById('challenge-title');
+            const fitBtn = document.getElementById('btn-fit-template');
+
+            if (templateKey === 'none') {
+                silhouetteLayer.innerHTML = '';
+                badge.classList.add('hidden');
+                fitBtn.classList.add('hidden');
+                fitBtn.classList.remove('flex');
+            } else if (templateKey === 'custom' && customSilhouetteDataUrl) {
+                titleEl.textContent = 'Reto: Silueta de Compañero';
+                badge.classList.remove('hidden');
+                fitBtn.classList.remove('hidden');
+                fitBtn.classList.add('flex');
+                drawCustomImageTemplate();
+            } else {
+                const tpl = TEMPLATES[templateKey];
+                titleEl.textContent = tpl.title;
+                badge.classList.remove('hidden');
+                fitBtn.classList.add('hidden');
+                fitBtn.classList.remove('flex');
+                drawTemplate(templateKey);
+            }
+        }
+
+        function redrawCurrentTemplate() {
+            if (currentTemplate === 'custom') {
+                drawCustomImageTemplate();
+            } else if (currentTemplate !== 'none') {
+                drawTemplate(currentTemplate);
+            }
+        }
+
+        function drawTemplate(templateKey) {
+            silhouetteLayer.innerHTML = '';
+            const tpl = TEMPLATES[templateKey];
+            if (!tpl) return;
+
+            const dims = getBoardDimensions();
+            const cx = dims.width * 0.5;
+            const cy = (dims.height - 60) * 0.5;
+
+            tpl.polygons.forEach(polyPoints => {
+                const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+                const str = polyPoints
+                    .map(pt => `${(cx + pt[0] * U).toFixed(2)},${(cy + pt[1] * U).toFixed(2)}`)
+                    .join(' ');
+                poly.setAttribute('points', str);
+                poly.setAttribute('fill', '#64748b');
+                poly.setAttribute('stroke', '#64748b');
+                poly.setAttribute('stroke-width', '2');
+                poly.setAttribute('stroke-linejoin', 'round');
+                silhouetteLayer.appendChild(poly);
+            });
+        }
+
+        function handleSilhouetteUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                customSilhouetteDataUrl = e.target.result;
+                customTemplateScale = 1.0;
+                const customOpt = document.getElementById('custom-template-option');
+                customOpt.classList.remove('hidden');
+                const select = document.getElementById('challenge-select');
+                select.value = 'custom';
+                changeTemplate('custom');
+            };
+            reader.readAsDataURL(file);
+            event.target.value = '';
+        }
+
+        function centerAndFitTemplate() {
+            if (currentTemplate === 'custom') {
+                customTemplateScale = customTemplateScale === 1.0 ? 1.25 : 1.0;
+                drawCustomImageTemplate();
+            } else if (currentTemplate !== 'none') {
+                drawTemplate(currentTemplate);
+            }
+        }
+
+        function drawCustomImageTemplate() {
+            silhouetteLayer.innerHTML = '';
+            if (!customSilhouetteDataUrl) return;
+
+            const dims = getBoardDimensions();
+            const baseSize = Math.min(dims.width * 0.65, (dims.height - 80) * 0.75, 420);
+            const imgSize = baseSize * customTemplateScale;
+            const cx = (dims.width - imgSize) / 2;
+            const cy = (dims.height - 60 - imgSize) / 2;
+
+            const svgImg = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+            svgImg.setAttribute('href', customSilhouetteDataUrl);
+            svgImg.setAttribute('x', cx.toFixed(2));
+            svgImg.setAttribute('y', cy.toFixed(2));
+            svgImg.setAttribute('width', imgSize.toFixed(2));
+            svgImg.setAttribute('height', imgSize.toFixed(2));
+            svgImg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+            silhouetteLayer.appendChild(svgImg);
+        }
+
+        /**
+         * Genera una silueta negra pura (#000000) sobre fondo blanco sin líneas internas
+         * recortada automáticamente y abre el modal para descargar el PNG.
+         */
+        function openSilhouetteModal() {
+            deselectAll();
+            const modal = document.getElementById('silhouette-modal');
+            const canvas = document.getElementById('export-canvas');
+            const ctx = canvas.getContext('2d');
+
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            const worldPolygons = piecesState.map(piece => {
+                const rad = (piece.angle * Math.PI) / 180;
+                const cos = Math.cos(rad);
+                const sin = Math.sin(rad);
+
+                return piece.points.map(([lx, ly]) => {
+                    const fx = lx * piece.flip;
+                    const fy = ly;
+                    const wx = piece.x + (fx * cos - fy * sin);
+                    const wy = piece.y + (fx * sin + fy * cos);
+                    if (wx < minX) minX = wx;
+                    if (wy < minY) minY = wy;
+                    if (wx > maxX) maxX = wx;
+                    if (wy > maxY) maxY = wy;
+                    return { x: wx, y: wy };
+                });
+            });
+
+            const padding = 36;
+            const scale = 2;
+            const contentW = Math.max(100, maxX - minX);
+            const contentH = Math.max(100, maxY - minY);
+
+            canvas.width = (contentW + padding * 2) * scale;
+            canvas.height = (contentH + padding * 2) * scale;
+
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            ctx.scale(scale, scale);
+            ctx.translate(-minX + padding, -minY + padding);
+
+            ctx.fillStyle = '#000000';
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 0.65;
+            ctx.lineJoin = 'round';
+
+            worldPolygons.forEach(poly => {
+                ctx.beginPath();
+                poly.forEach((pt, idx) => {
+                    if (idx === 0) ctx.moveTo(pt.x, pt.y);
+                    else ctx.lineTo(pt.x, pt.y);
+                });
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+            });
+
+            ctx.restore();
+            modal.classList.remove('hidden');
+        }
+
+        function closeSilhouetteModal() {
+            document.getElementById('silhouette-modal').classList.add('hidden');
+        }
+
+        function downloadSilhouettePNG() {
+            const canvas = document.getElementById('export-canvas');
+            const link = document.createElement('a');
+            const timestamp = new Date().toISOString().slice(0, 10);
+            link.download = `reto-tangram-${timestamp}.png`;
+            link.href = canvas.toDataURL('image/png');
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function toggleHelpModal() {
+            const modal = document.getElementById('help-modal');
+            modal.classList.toggle('hidden');
+        }
+    </script>
+</body>
+</html>
